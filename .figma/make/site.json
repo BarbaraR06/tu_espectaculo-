@@ -1,0 +1,10 @@
+{
+  "description": "Descubrí eventos de Santa Fe, filtrá por fecha y categoría, consultá el calendario y cargá nuevas propuestas para compartir qué hacer en la ciudad.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

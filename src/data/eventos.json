@@ -1,0 +1,70 @@
+[
+  {
+    "id": "atardecer-cumbia",
+    "name": "Cumbia al atardecer",
+    "date": "2026-04-11",
+    "time": "18:30",
+    "place": "Anfiteatro Juan de Garay",
+    "address": "Parque del Sur",
+    "category": "Música",
+    "description": "Una tarde para bailar junto a la laguna. Bandas locales, invitados especiales y una pista abierta para disfrutar en comunidad. Traé tu reposera y algo para compartir.",
+    "instagram": "https://www.instagram.com/",
+    "art": "sunset"
+  },
+  {
+    "id": "feria-ribera",
+    "name": "Feria de la Ribera",
+    "date": "2026-04-12",
+    "time": "10:00",
+    "place": "Paseo de la Laguna",
+    "address": "Costanera Este",
+    "category": "Feria",
+    "description": "Diseño, cerámica, textiles y sabores de más de cuarenta emprendimientos santafesinos en un paseo al aire libre frente al río.",
+    "art": "market"
+  },
+  {
+    "id": "patio-sabores",
+    "name": "Patio de sabores litoraleños",
+    "date": "2026-04-17",
+    "time": "20:00",
+    "place": "Mercado Progreso",
+    "address": "Balcarce 1635",
+    "category": "Gastronomía",
+    "description": "Cocineras y cocineros de la región celebran los productos del litoral con platos para compartir, música suave y una gran mesa comunitaria.",
+    "art": "food"
+  },
+  {
+    "id": "la-orilla",
+    "name": "La otra orilla",
+    "date": "2026-04-18",
+    "time": "21:00",
+    "place": "Teatro Municipal",
+    "address": "San Martín 2020",
+    "category": "Teatro",
+    "description": "Una obra santafesina sobre los recuerdos que deja el río. Dramaturgia contemporánea, música original y elenco local.",
+    "instagram": "https://www.instagram.com/",
+    "art": "theatre"
+  },
+  {
+    "id": "museos-noche",
+    "name": "Los museos abren de noche",
+    "date": "2026-04-24",
+    "time": "19:00",
+    "place": "Casco histórico",
+    "address": "Plaza 25 de Mayo",
+    "category": "Cultura",
+    "description": "Un circuito nocturno y gratuito por museos, archivos y espacios culturales del centro histórico, con visitas mediadas y propuestas especiales.",
+    "art": "museum"
+  },
+  {
+    "id": "corremos-costanera",
+    "name": "Corremos la Costanera",
+    "date": "2026-04-26",
+    "time": "08:00",
+    "place": "Faro de la Costanera",
+    "address": "Av. Almirante Brown 5294",
+    "category": "Deportes",
+    "description": "Encuentro recreativo de 5K para todas las edades. Habrá entrada en calor, puestos de hidratación y circuito infantil.",
+    "art": "sport"
+  }
+]
