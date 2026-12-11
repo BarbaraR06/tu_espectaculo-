@@ -1,4 +1,5 @@
-import { FormEvent, ReactNode, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
+import type { ReactNode, SubmitEvent } from 'react'
 import repositoryEvents from './data/eventos.json'
 
 type Category = 'Música' | 'Teatro' | 'Feria' | 'Gastronomía' | 'Cultura' | 'Deportes'
@@ -102,6 +103,10 @@ function formatDate(date: string, full = false) {
     .replace('.', '')
 }
 
+function dateKey(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
 function EventArt({ event, large = false }: { event: EventItem; large?: boolean }) {
   if (event.image) return <img className="event-photo" src={event.image} alt={`Flyer de ${event.name}`} />
   return (
@@ -140,20 +145,14 @@ function EventCard({ event, onOpen }: { event: EventItem; onOpen: () => void }) 
 
 export default function App() {
   const [view, setView] = useState<View>('agenda')
-  const [events, setEvents] = useState<EventItem[]>(() => {
-    try {
-      const saved = sessionStorage.getItem('qh-eventos')
-      return removeExpired(saved ? JSON.parse(saved) : initialEvents)
-    } catch {
-      return removeExpired(initialEvents)
-    }
-  })
-  const [isAdmin, setIsAdmin] = useState(() => sessionStorage.getItem('qh-admin-demo') === 'true')
+  const [events, setEvents] = useState<EventItem[]>(() => removeExpired(initialEvents))
+  const [isAdmin, setIsAdmin] = useState(false)
+  const [apiError, setApiError] = useState('')
   const [selectedEvent, setSelectedEvent] = useState<EventItem | null>(null)
   const [categoryFilter, setCategoryFilter] = useState('Todas')
   const [dateFilter, setDateFilter] = useState('')
-  const [calendarDate, setCalendarDate] = useState(new Date(2026, 3, 1))
-  const [selectedDate, setSelectedDate] = useState('2026-04-11')
+  const [calendarDate, setCalendarDate] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1))
+  const [selectedDate, setSelectedDate] = useState(() => dateKey(new Date()))
   const [menuOpen, setMenuOpen] = useState(false)
 
   const navigate = (next: View) => {
@@ -168,8 +167,26 @@ export default function App() {
   }
 
   useEffect(() => {
-    sessionStorage.setItem('qh-eventos', JSON.stringify(removeExpired(events)))
-  }, [events])
+    let active = true
+    fetch('/api/events', { credentials: 'include' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('La agenda no está disponible en este momento.')
+        const data = await response.json()
+        if (!Array.isArray(data)) throw new Error('El servidor devolvió un formato de agenda inválido.')
+        if (active) {
+          setEvents(removeExpired(data))
+          setApiError('')
+        }
+      })
+      .catch(() => {
+        if (active) setApiError('No se pudo conectar con el backend. Se muestran los datos de ejemplo del proyecto.')
+      })
+    fetch('/api/admin/session', { credentials: 'include' })
+      .then((response) => response.ok ? response.json() : { authenticated: false })
+      .then((data) => { if (active) setIsAdmin(data.authenticated === true) })
+      .catch(() => { if (active) setIsAdmin(false) })
+    return () => { active = false }
+  }, [])
 
   return (
     <div className="site-shell">
@@ -193,6 +210,7 @@ export default function App() {
       </header>
 
       <main>
+        {apiError && <div className="api-warning" role="status">{apiError}</div>}
         {view === 'agenda' && (
           <AgendaView
             events={events}
@@ -216,8 +234,7 @@ export default function App() {
         )}
         {view === 'detail' && selectedEvent && <DetailView event={selectedEvent} goBack={() => navigate('agenda')} />}
         {view === 'login' && (
-          <LoginView onDemoLogin={() => {
-            sessionStorage.setItem('qh-admin-demo', 'true')
+          <LoginView onSuccess={() => {
             setIsAdmin(true)
             navigate('admin')
           }} />
@@ -227,9 +244,11 @@ export default function App() {
             events={events}
             setEvents={setEvents}
             onLogout={() => {
-              sessionStorage.removeItem('qh-admin-demo')
-              setIsAdmin(false)
-              navigate('agenda')
+              fetch('/api/admin/logout', { method: 'POST', credentials: 'include' })
+                .finally(() => {
+                  setIsAdmin(false)
+                  navigate('agenda')
+                })
             }}
           />
         )}
@@ -428,16 +447,45 @@ function DetailView({ event, goBack }: { event: EventItem; goBack: () => void })
   )
 }
 
-function LoginView({ onDemoLogin }: { onDemoLogin: () => void }) {
+function LoginView({ onSuccess }: { onSuccess: () => void }) {
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  const submit = async (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setSaving(true)
+    setError('')
+    try {
+      const response = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ username, password }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.error || 'No se pudo iniciar sesión.')
+      onSuccess()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No se pudo iniciar sesión.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
     <section className="auth-page">
       <div className="auth-card">
         <span className="auth-kicker">Acceso restringido</span>
         <h1>Administración</h1>
-        <p>El backend de autenticación todavía no está conectado. Podés recorrer el panel en modo demostración; ningún token ni credencial se procesa en el navegador.</p>
-        <div className="demo-notice"><strong>Modo prototipo</strong><span>Para producción, el acceso debe validarse en <code>POST /api/admin/login</code> con una cookie segura.</span></div>
-        <button className="primary-button" onClick={onDemoLogin}>Entrar al modo demostración <Icon name="arrow" /></button>
-        <small>No ingreses contraseñas reales en este prototipo.</small>
+        <p>Ingresá con las credenciales de administración para gestionar los eventos publicados.</p>
+        <form className="login-form" onSubmit={submit}>
+          <label className="field"><span>Usuario</span><input autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} required /></label>
+          <label className="field"><span>Contraseña</span><input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
+          {error && <p className="login-error" role="alert">{error}</p>}
+          <button className="primary-button" disabled={saving}>{saving ? 'Ingresando…' : 'Iniciar sesión'} <Icon name="arrow" /></button>
+        </form>
       </div>
     </section>
   )
@@ -455,23 +503,23 @@ function AdminView({
   const [editing, setEditing] = useState<EventItem | null>(null)
   const [showForm, setShowForm] = useState(false)
   const [message, setMessage] = useState('')
+  const [messageError, setMessageError] = useState(false)
 
   const persist = async (nextEvents: EventItem[], action: 'create' | 'update' | 'delete') => {
     const cleaned = removeExpired(nextEvents)
-    const endpoint = import.meta.env.VITE_EVENTS_API_URL
-    if (endpoint) {
-      const response = await fetch(endpoint, {
-        method: action === 'create' ? 'POST' : action === 'update' ? 'PUT' : 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ events: cleaned, eventId: editing?.id }),
-      })
-      if (!response.ok) throw new Error('No se pudo actualizar el repositorio')
-      setMessage('Cambios guardados en GitHub.')
-    } else {
-      setMessage('Cambio simulado y guardado durante esta sesión.')
-    }
-    setEvents(cleaned)
+    const endpoint = '/api/admin/events'
+    const response = await fetch(endpoint, {
+      method: action === 'create' ? 'POST' : action === 'update' ? 'PUT' : 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ events: cleaned, eventId: editing?.id }),
+    })
+    const data = await response.json().catch(() => ({}))
+    if (response.status === 401) throw new Error('La sesión venció. Iniciá sesión otra vez.')
+    if (!response.ok) throw new Error(data.error || 'No se pudo guardar el cambio en GitHub.')
+    setEvents(Array.isArray(data.events) ? data.events : cleaned)
+    setMessageError(false)
+    setMessage('Evento guardado en GitHub.')
   }
 
   const remove = async (event: EventItem) => {
@@ -479,8 +527,9 @@ function AdminView({
     setEditing(event)
     try {
       await persist(events.filter((item) => item.id !== event.id), 'delete')
-    } catch {
-      setMessage('No se pudo guardar el cambio. Revisá la conexión con el backend.')
+    } catch (cause) {
+      setMessageError(true)
+      setMessage(cause instanceof Error ? cause.message : 'No se pudo borrar el evento.')
     }
   }
 
@@ -494,10 +543,10 @@ function AdminView({
         </div>
       </div>
       <div className="backend-banner">
-        <strong>Modo demostración activo</strong>
-        <span>Los cambios se conservan en esta sesión. Para activar GitHub configurá <code>VITE_EVENTS_API_URL=/api/admin/events</code> y las variables del servidor indicadas abajo.</span>
+        <strong>Administración conectada</strong>
+        <span>Los cambios confirmados se guardan en el archivo de eventos del repositorio de GitHub.</span>
       </div>
-      {message && <div className="save-message"><Icon name="check" /> {message}</div>}
+      {message && <div className={`save-message ${messageError ? 'is-error' : ''}`} role={messageError ? 'alert' : 'status'}>{messageError ? '!' : <Icon name="check" />} {message}</div>}
       {showForm && (
         <EventForm
           event={editing}
@@ -505,9 +554,14 @@ function AdminView({
           onSave={async (event) => {
             const exists = events.some((item) => item.id === event.id)
             const next = exists ? events.map((item) => item.id === event.id ? event : item) : [...events, event]
-            await persist(next, exists ? 'update' : 'create')
-            setShowForm(false)
-            setEditing(null)
+            try {
+              await persist(next, exists ? 'update' : 'create')
+              setShowForm(false)
+              setEditing(null)
+            } catch (cause) {
+              setMessageError(true)
+              setMessage(cause instanceof Error ? cause.message : 'No se pudo guardar el evento.')
+            }
           }}
         />
       )}
@@ -526,13 +580,13 @@ function AdminView({
         ))}
       </div>
       <div className="integration-card">
-        <p className="eyebrow">Activación del guardado real</p>
-        <h2>Contrato del backend</h2>
-        <p>Implementar <code>POST /api/admin/login</code> y <code>POST · PUT · DELETE /api/admin/events</code>. Este último debe autenticar la cookie del administrador, leer y actualizar <code>src/data/eventos.json</code> mediante la API Contents de GitHub y eliminar eventos anteriores a 30 días.</p>
+        <p className="eyebrow">Configuración del servidor</p>
+        <h2>Variables necesarias en Vercel</h2>
+        <p>Configurá estas variables en los ajustes del proyecto. El token y los secretos quedan únicamente en el servidor.</p>
         <div className="env-list">
-          <code>GITHUB_TOKEN</code><code>GITHUB_OWNER</code><code>GITHUB_REPO</code><code>GITHUB_BRANCH</code><code>GITHUB_EVENTS_PATH</code><code>ADMIN_SESSION_SECRET</code>
+          <code>ADMIN_USERNAME</code><code>ADMIN_PASSWORD</code><code>ADMIN_SESSION_SECRET</code><code>GITHUB_TOKEN</code><code>GITHUB_OWNER</code><code>GITHUB_REPO</code><code>GITHUB_BRANCH</code><code>GITHUB_EVENTS_PATH</code>
         </div>
-        <small>Estas variables son exclusivas del servidor. Nunca deben usar el prefijo VITE_ ni enviarse al navegador.</small>
+        <small>No uses el prefijo VITE_ para contraseñas, secretos ni tokens.</small>
       </div>
     </section>
   )
@@ -551,7 +605,7 @@ function EventForm({
   const [image, setImage] = useState(event?.image || '')
   const [saving, setSaving] = useState(false)
 
-  const submit = async (formEvent: FormEvent<HTMLFormElement>) => {
+  const submit = async (formEvent: SubmitEvent<HTMLFormElement>) => {
     formEvent.preventDefault()
     const data = new FormData(formEvent.currentTarget)
     const required = ['name', 'date', 'time', 'place', 'category', 'description']
@@ -577,6 +631,12 @@ function EventForm({
 
   const readImage = (file?: File) => {
     if (!file) return
+    if (file.size > 1_000_000) {
+      setImage('')
+      setErrors((current) => ({ ...current, image: true }))
+      return
+    }
+    setErrors((current) => ({ ...current, image: false }))
     const reader = new FileReader()
     reader.onload = () => setImage(String(reader.result))
     reader.readAsDataURL(file)
@@ -596,7 +656,7 @@ function EventForm({
         <label className={`field ${errors.category ? 'has-error' : ''}`}><span>Categoría <b>*</b></span><select name="category" defaultValue={event?.category || ''}><option value="" disabled>Seleccionar</option>{categories.map((category) => <option key={category}>{category}</option>)}</select>{errors.category && <small>Campo obligatorio.</small>}</label>
         <FormField label="Link de Instagram" name="instagram" type="url" defaultValue={event?.instagram} optional />
         <label className={`field full-field ${errors.description ? 'has-error' : ''}`}><span>Descripción <b>*</b></span><textarea name="description" rows={4} defaultValue={event?.description} />{errors.description && <small>Campo obligatorio.</small>}</label>
-        <label className="field full-field"><span>Imagen o flyer <i>(opcional)</i></span><span className="upload-box">{image ? <img src={image} alt="Vista previa" /> : <><Icon name="upload" /><strong>Seleccionar imagen</strong></>}<input type="file" accept="image/png,image/jpeg" onChange={(e) => readImage(e.target.files?.[0])} /></span></label>
+        <label className={`field full-field ${errors.image ? 'has-error' : ''}`}><span>Imagen o flyer <i>(opcional, máximo 1 MB)</i></span><span className="upload-box">{image ? <img src={image} alt="Vista previa" /> : <><Icon name="upload" /><strong>Seleccionar imagen</strong></>}<input type="file" accept="image/png,image/jpeg" onChange={(e) => readImage(e.target.files?.[0])} /></span>{errors.image && <small>El archivo supera 1 MB.</small>}</label>
       </div>
       <div className="form-actions"><button type="button" className="secondary-button" onClick={onCancel}>Cancelar</button><button className="primary-button" disabled={saving}>{saving ? 'Guardando…' : 'Guardar evento'}</button></div>
     </form>

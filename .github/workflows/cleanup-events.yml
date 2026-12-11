@@ -1,0 +1,37 @@
+name: Limpiar eventos vencidos
+
+on:
+  schedule:
+    - cron: '0 10 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Eliminar eventos con más de 30 días
+        run: python scripts/cleanup_events.py
+
+      - name: Guardar cambios
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git diff --quiet; then
+            echo 'No hay cambios para guardar.'
+          else
+            git add src/data/eventos.json
+            if [ -d public/event-images ]; then git add public/event-images; fi
+            git commit -m 'Limpiar eventos y flyers vencidos'
+            git push
+          fi
